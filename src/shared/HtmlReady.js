@@ -179,20 +179,41 @@ function detectImageLinksOrLinkify(textNode, state) {
     const match = textNode.data.match(imageRegex);
 
     if (match) {
+        // Build every replacement into a fragment and swap the text node out
+        // once. Replacing inside the loop detaches textNode after the first
+        // iteration, so a second image URL would crash on
+        // `null.parentNode.replaceChild` (#4078). The fragment also keeps the
+        // text before/between/after the URLs, which the old single-node
+        // replacement dropped.
+        const doc = textNode.ownerDocument;
+        const fragment = doc.createDocumentFragment();
+
+        let cursor = 0;
         match.forEach(url => {
+            const index = textNode.data.indexOf(url, cursor);
+            const plain = textNode.data.slice(cursor, index);
+            if (plain) fragment.appendChild(doc.createTextNode(plain));
+
             const linkURL = proxifyImageUrl(url, '0x0');
 
-            const imgElement = textNode.ownerDocument.createElement('img');
+            const imgElement = doc.createElement('img');
             imgElement.setAttribute('src', linkURL);
 
-            const anchorElement = textNode.ownerDocument.createElement('a');
+            const anchorElement = doc.createElement('a');
             anchorElement.setAttribute('href', linkURL);
             anchorElement.appendChild(imgElement);
-            textNode.parentNode.replaceChild(anchorElement, textNode);
+            fragment.appendChild(anchorElement);
 
             link(state, anchorElement);
             img(state, imgElement);
+
+            cursor = index + url.length;
         });
+
+        const tail = textNode.data.slice(cursor);
+        if (tail) fragment.appendChild(doc.createTextNode(tail));
+
+        textNode.parentNode.replaceChild(fragment, textNode);
     } else {
         linkifyNode(textNode, state);
     }

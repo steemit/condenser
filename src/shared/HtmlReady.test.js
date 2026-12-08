@@ -369,4 +369,58 @@ describe('htmlready', () => {
         const res = HtmlReady(testString).html;
         expect(res).toEqual(htmlified);
     });
+
+    it('should linkify multiple image urls in the same text node', () => {
+        // #4078: the old loop replaced the text node once per match, so a
+        // second url crashed on the detached node and the post rendered empty.
+        const testString =
+            '<html><p>first https://steemit.com/images/one.png second https://steemit.com/images/two.png</p></html>';
+        const htmlified =
+            '<html xmlns="http://www.w3.org/1999/xhtml"><p>first <a href="https://steemit.com/images/one.png"><img src="https://steemit.com/images/one.png"/></a> second <a href="https://steemit.com/images/two.png"><img src="https://steemit.com/images/two.png"/></a></p></html>';
+        const res = HtmlReady(testString);
+        expect(res.html).toEqual(htmlified);
+        expect(Array.from(res.images)).toEqual([
+            'https://steemit.com/images/one.png',
+            'https://steemit.com/images/two.png',
+        ]);
+    });
+
+    it('should linkify the same image url twice in one text node', () => {
+        const testString =
+            '<html><p>https://steemit.com/images/dup.png and https://steemit.com/images/dup.png</p></html>';
+        const htmlified =
+            '<html xmlns="http://www.w3.org/1999/xhtml"><p><a href="https://steemit.com/images/dup.png"><img src="https://steemit.com/images/dup.png"/></a> and <a href="https://steemit.com/images/dup.png"><img src="https://steemit.com/images/dup.png"/></a></p></html>';
+        const res = HtmlReady(testString).html;
+        expect(res).toEqual(htmlified);
+    });
+
+    it('should keep the text around a linkified image url', () => {
+        const testString =
+            '<html><p>before https://steemit.com/images/solo.png after</p></html>';
+        const htmlified =
+            '<html xmlns="http://www.w3.org/1999/xhtml"><p>before <a href="https://steemit.com/images/solo.png"><img src="https://steemit.com/images/solo.png"/></a> after</p></html>';
+        const res = HtmlReady(testString).html;
+        expect(res).toEqual(htmlified);
+    });
+
+    it('should collect complete state from multiple image urls with mutate disabled', () => {
+        // #4078 also hit the mutate:false path (extractImageLink, editor tag
+        // validation): the crash returned a truncated state, so nothing after
+        // the crashing text node was collected.
+        const res = HtmlReady(
+            '<html><p>https://steemit.com/images/one.png https://steemit.com/images/two.png</p><p><img src="https://steemit.com/images/later.png"/></p></html>',
+            { mutate: false }
+        );
+        expect(res.html).toBeUndefined();
+        expect(Array.from(res.images)).toEqual([
+            'https://steemit.com/images/one.png',
+            'https://steemit.com/images/two.png',
+            'https://steemit.com/images/later.png',
+        ]);
+        expect(Array.from(res.links)).toEqual([
+            'https://steemit.com/images/one.png',
+            'https://steemit.com/images/two.png',
+        ]);
+        expect(Array.from(res.htmltags)).toContain('img');
+    });
 });

@@ -402,4 +402,25 @@ describe('htmlready', () => {
         const res = HtmlReady(testString).html;
         expect(res).toEqual(htmlified);
     });
+
+    it('should collect complete state from multiple image urls with mutate disabled', () => {
+        // #4078 also hit the mutate:false path (extractImageLink, editor tag
+        // validation): the crash returned a truncated state, so nothing after
+        // the crashing text node was collected.
+        const res = HtmlReady(
+            '<html><p>https://steemit.com/images/one.png https://steemit.com/images/two.png</p><p><img src="https://steemit.com/images/later.png"/></p></html>',
+            { mutate: false }
+        );
+        expect(res.html).toBeUndefined();
+        expect(Array.from(res.images)).toEqual([
+            'https://steemit.com/images/one.png',
+            'https://steemit.com/images/two.png',
+            'https://steemit.com/images/later.png',
+        ]);
+        expect(Array.from(res.links)).toEqual([
+            'https://steemit.com/images/one.png',
+            'https://steemit.com/images/two.png',
+        ]);
+        expect(Array.from(res.htmltags)).toContain('img');
+    });
 });

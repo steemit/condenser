@@ -27,18 +27,18 @@ const nextConfig: NextConfig = {
   // Enable React strict mode
   reactStrictMode: true,
   
-  // Configure images
+  // Disable Next.js built-in image optimization (/_next/image).
+  // Condenser does not use next/image; all images are rendered via native
+  // <img> elements or CSS backgrounds and proxied/resized through the
+  // dedicated imagehoster service (steemitimages.com / steemitdevimages.com).
+  // Leaving the optimizer enabled unnecessarily exposes /_next/image as a
+  // server-side fetch proxy (SSRF / DNS-rebinding attack surface, see
+  // IN-1985 / IN-1986). Setting unoptimized: true makes Next.js return 404
+  // for /_next/image and removes the need for remotePatterns.
+  // If <Image> is adopted later, configure a custom loader pointing at
+  // imagehoster instead of re-enabling the built-in optimizer.
   images: {
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: 'steemitimages.com',
-      },
-      {
-        protocol: 'https',
-        hostname: 'steemit-dev-imagehoster-001.us-east-1.elasticbeanstalk.com',
-      },
-    ],
+    unoptimized: true,
   },
   
   // Server external packages (moved from experimental)

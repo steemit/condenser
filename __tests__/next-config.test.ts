@@ -4,6 +4,7 @@ import { securityHeaders } from '../lib/security-headers';
 
 type NextConfigLike = {
   poweredByHeader?: boolean;
+  images?: { unoptimized?: boolean; remotePatterns?: unknown[] };
   headers?: () => Promise<Array<{ source: string; headers: unknown[] }>>;
 };
 
@@ -47,5 +48,12 @@ describe('next.config security headers (audit N-02)', () => {
     // live in the proxy-built policy (lib/csp.ts), asserted in
     // __tests__/lib/csp.test.ts.
     expect(headerMap()['Content-Security-Policy']).toBeUndefined();
+  });
+});
+
+describe('next.config image optimization', () => {
+  it('disables the built-in /_next/image optimizer and drops remotePatterns', () => {
+    expect(config.images?.unoptimized).toBe(true);
+    expect(config.images?.remotePatterns).toBeUndefined();
   });
 });

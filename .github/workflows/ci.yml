@@ -4,6 +4,10 @@ on:
   pull_request:
   push:
     branches: [next, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -41,3 +45,52 @@ jobs:
 
       - name: Production build
         run: pnpm build
+
+  # Runs serially after `ci` passes on `next` only (never on PRs or `master`),
+  # avoiding `workflow_run` since the repository default branch is `master`.
+  docker:
+    name: Build and push Docker image (next)
+    needs: ci
+    if: >-
+      github.ref == 'refs/heads/next' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        # Pinned to full commit SHA (same convention as steemit/openresty,
+        # audit O-003) for a job holding Docker Hub push credentials.
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Get commit SHA short
+        id: commit
+        run: echo "sha7=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push
+        id: docker_build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          target: production
+          platforms: linux/amd64
+          push: true
+          tags: steemit/condenser:next-${{ steps.commit.outputs.sha7 }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Image info
+        run: |
+          echo "=== Docker Image Information ==="
+          echo "Image: steemit/condenser:next-${{ steps.commit.outputs.sha7 }}"
+          echo "Digest: ${{ steps.docker_build.outputs.digest }}"
+          echo "================================"

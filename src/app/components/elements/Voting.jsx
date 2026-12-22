@@ -55,6 +55,13 @@ const VOTE_WEIGHT_DROPDOWN_THRESHOLD = 1.0 * 1000.0 * 1000.0;
 const SBD_PRINT_RATE_MAX = 10000;
 const MAX_WEIGHT = 10000;
 const MIN_PAYOUT = 0.02;
+// The weight popup is laid out so that its confirm button sits right on top
+// of the upvote chevron (see Voting.scss), and the dropdown is clickable the
+// instant it is shown - while it is still fading in. Ignore confirm clicks
+// for a moment after opening, otherwise the second click of a double click on
+// the chevron casts a 100% vote before the user has even seen the slider.
+// 500ms matches the common OS double-click interval.
+const WEIGHT_CONFIRM_DELAY_MS = 500;
 
 function amt(string_amount) {
     return parsePayoutAmount(string_amount);
@@ -99,6 +106,7 @@ class Voting extends React.Component {
                 up: MAX_WEIGHT,
                 down: MAX_WEIGHT,
             },
+            weightShownAt: 0,
         };
 
         this.voteUp = e => {
@@ -223,6 +231,19 @@ class Voting extends React.Component {
                 showWeight: !this.state.showWeight,
                 showWeightDir: up ? 'up' : 'down',
             });
+        };
+
+        // "confirm" link inside the upvote weight popup. It overlays the
+        // chevron, so it also receives the second click of a double click on
+        // the chevron and clicks made while the popup fades out after closing.
+        this.confirmWeightUp = e => {
+            e && e.preventDefault();
+            const { showWeight, showWeightDir, weightShownAt } = this.state;
+            // popup is closed (it stays clickable while fading out)
+            if (!showWeight || showWeightDir !== 'up') return;
+            // too fast: the user cannot have seen the slider yet
+            if (Date.now() - weightShownAt < WEIGHT_CONFIRM_DELAY_MS) return;
+            this.voteUpOrDown(true);
         };
         this.shouldComponentUpdate = shouldComponentUpdate(this, 'Voting');
     }
@@ -589,6 +610,7 @@ class Voting extends React.Component {
                         this.setState({
                             showWeight: true,
                             showWeightDir: 'up',
+                            weightShownAt: Date.now(),
                         });
                         this.readSliderWeight();
                     }}
@@ -607,7 +629,7 @@ class Voting extends React.Component {
                         ) : (
                             <a
                                 href="#"
-                                onClick={this.voteUp}
+                                onClick={this.confirmWeightUp}
                                 className="confirm_weight"
                                 title={tt('g.upvote')}
                             >

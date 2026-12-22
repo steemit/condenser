@@ -7,6 +7,8 @@ import Adapter from 'enzyme-adapter-react-15';
 import { fromJS, Map } from 'immutable';
 import renderer from 'react-test-renderer';
 import rootReducer from 'app/redux/RootReducer';
+import Dropdown from 'app/components/elements/Dropdown';
+import Slider from 'react-rangeslider';
 import Voting from './Voting';
 import configureMockStore from 'redux-mock-store';
 
@@ -40,6 +42,12 @@ const mockGlobal = Map({
 });
 
 const mockUser = Map({ current: Map({ username: 'Janice' }) });
+
+// effective_vests above VOTE_WEIGHT_DROPDOWN_THRESHOLD: the upvote chevron
+// opens the weight slider instead of voting immediately
+const sliderUser = Map({
+    current: Map({ username: 'Janice', effective_vests: 50 * 1e6 }),
+});
 
 const voteTestObj = fromJS({
     stats: {
@@ -268,5 +276,99 @@ describe('Voting', () => {
         expect(JSON.stringify(component.toJSON())).toContain(
             '2.50 SBD, <br>&nbsp;&nbsp;&nbsp;&nbsp;2.50 STEEM, <br>&nbsp;&nbsp;&nbsp;&nbsp;5.00 SP'
         );
+    });
+
+    describe('weight slider', () => {
+        const renderSlider = () => {
+            const mockStore = configureMockStore()({
+                global: mockGlobal,
+                offchain: {},
+                user: sliderUser,
+                transaction: {},
+                discussion: {},
+                routing: {},
+                app: {},
+            });
+            const wrapped = shallow(
+                <Voting
+                    vote={(w, p) => {}}
+                    post={voteTestObj}
+                    price_per_steem={1}
+                    sbd_print_rate={10000}
+                    vests_per_steem={vests_per_steem}
+                    store={mockStore}
+                />
+            ).dive();
+            // With enough vesting shares the chevron is a Dropdown entry, not
+            // a direct vote link.
+            expect(wrapped.find('#upvote_button').length).toEqual(0);
+            const dropdown = wrapped
+                .find('.Voting__button-up')
+                .find(Dropdown)
+                .dive();
+            return { mockStore, wrapped, dropdown };
+        };
+        const fakeEvent = { preventDefault: () => {} };
+        const clickChevron = dropdown =>
+            dropdown
+                .find('a')
+                .at(0)
+                .simulate('click', fakeEvent);
+        const clickConfirm = dropdown =>
+            dropdown.find('a.confirm_weight').simulate('click', fakeEvent);
+        const broadcastWeights = mockStore =>
+            mockStore
+                .getActions()
+                .filter(a => a.type === 'transaction/BROADCAST_OPERATION')
+                .map(a => a.payload.operation.weight);
+
+        it('opens the slider without voting', () => {
+            const { mockStore, dropdown } = renderSlider();
+            clickChevron(dropdown);
+            expect(dropdown.find('a.confirm_weight').length).toEqual(1);
+            expect(broadcastWeights(mockStore)).toEqual([]);
+        });
+
+        it('ignores a confirm click that lands right after opening (double click)', () => {
+            const now = jest.spyOn(Date, 'now').mockReturnValue(1700000000000);
+            const { mockStore, dropdown } = renderSlider();
+            clickChevron(dropdown);
+            // The popup's confirm button sits exactly on top of the chevron,
+            // so the second click of a double click hits it while the popup
+            // is still invisible.
+            clickConfirm(dropdown);
+            expect(broadcastWeights(mockStore)).toEqual([]);
+            now.mockRestore();
+        });
+
+        it('votes with the slider weight once the popup had time to show', () => {
+            const now = jest.spyOn(Date, 'now').mockReturnValue(1700000000000);
+            const { mockStore, dropdown } = renderSlider();
+            clickChevron(dropdown);
+            dropdown
+                .find(Slider)
+                .props()
+                .onChange(6000);
+            now.mockReturnValue(1700000001000);
+            clickConfirm(dropdown);
+            expect(broadcastWeights(mockStore)).toEqual([6000]);
+            now.mockRestore();
+        });
+
+        it('ignores confirm clicks after the popup was closed', () => {
+            const now = jest.spyOn(Date, 'now').mockReturnValue(1700000000000);
+            const { mockStore, dropdown } = renderSlider();
+            clickChevron(dropdown);
+            now.mockReturnValue(1700000001000);
+            dropdown
+                .find('CloseButton')
+                .props()
+                .onClick();
+            // The popup keeps fading out for a moment and its confirm button
+            // is still under the cursor; a re-click must not vote.
+            clickConfirm(dropdown);
+            expect(broadcastWeights(mockStore)).toEqual([]);
+            now.mockRestore();
+        });
     });
 });

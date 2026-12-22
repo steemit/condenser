@@ -9,6 +9,7 @@
   
     > .dropdown__content {
       visibility: hidden;
+      pointer-events: none;
       min-width: 145px;
       z-index: 1000;
       display: block;
@@ -30,6 +31,7 @@
   
     &.show > .dropdown__content {
       visibility: visible;
+      pointer-events: auto;
       opacity: 1;
       transform: translateX(0%);
       transition-delay: 0s;

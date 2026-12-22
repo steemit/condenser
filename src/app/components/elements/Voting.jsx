@@ -55,6 +55,13 @@ const VOTE_WEIGHT_DROPDOWN_THRESHOLD = 1.0 * 1000.0 * 1000.0;
 const SBD_PRINT_RATE_MAX = 10000;
 const MAX_WEIGHT = 10000;
 const MIN_PAYOUT = 0.02;
+// The weight popup is laid out so that its confirm button sits right on top
+// of the upvote chevron (see Voting.scss), and the dropdown is clickable the
+// instant it is shown - while it is still fading in. Ignore confirm clicks
+// for a moment after opening, otherwise the second click of a double click on
+// the chevron casts a 100% vote before the user has even seen the slider.
+// 500ms matches the common OS double-click interval.
+const WEIGHT_CONFIRM_DELAY_MS = 500;
 
 function amt(string_amount) {
     return parsePayoutAmount(string_amount);
@@ -82,6 +89,7 @@ class Voting extends React.Component {
         active_votes: PropTypes.object,
         post: PropTypes.object,
         enable_slider: PropTypes.bool,
+        account_loading: PropTypes.bool,
         voting: PropTypes.bool,
         price_per_steem: PropTypes.number,
         sbd_print_rate: PropTypes.number,
@@ -93,6 +101,7 @@ class Voting extends React.Component {
 
     constructor(props) {
         super(props);
+        this.weightShownAt = 0;
         this.state = {
             showWeight: false,
             sliderWeight: {
@@ -111,15 +120,20 @@ class Voting extends React.Component {
         };
         this.voteUpOrDown = up => {
             if (this.props.voting) return;
-            this.setState({ votingUp: up, votingDown: !up });
-            if (this.state.showWeight) this.setState({ showWeight: false });
             const {
                 myVote,
                 author,
                 permlink,
                 username,
                 is_comment,
+                account_loading,
             } = this.props;
+            // Do not broadcast a direct 100% vote while auto-login is still
+            // loading effective_vests; we do not yet know whether the weight
+            // slider should be enabled.
+            if (account_loading && (myVote == null || myVote === 0)) return;
+            this.setState({ votingUp: up, votingDown: !up });
+            if (this.state.showWeight) this.setState({ showWeight: false });
 
             let weight;
             if (myVote > 0 || myVote < 0) {
@@ -150,6 +164,11 @@ class Voting extends React.Component {
         };
 
         this.handleWeightChange = up => weight => {
+            if (up) {
+                // User interacted with the slider, so they have seen it and
+                // should be able to confirm right away.
+                this.weightShownAt = 0;
+            }
             let w;
             if (up) {
                 w = {
@@ -223,6 +242,23 @@ class Voting extends React.Component {
                 showWeight: !this.state.showWeight,
                 showWeightDir: up ? 'up' : 'down',
             });
+        };
+
+        // "confirm" link inside the upvote weight popup. It overlays the
+        // chevron, so it also receives the second click of a double click on
+        // the chevron and (if pointer-events is bypassed) clicks made while
+        // the popup fades out after closing.
+        this.confirmWeightUp = e => {
+            e && e.preventDefault();
+            const { showWeight, showWeightDir } = this.state;
+            // popup is closed (guard against clicks while fading out)
+            if (!showWeight || showWeightDir !== 'up') return;
+            // too fast: the user cannot have seen the slider yet
+            if (this.weightShownAt > 0) {
+                const elapsed = Date.now() - this.weightShownAt;
+                if (elapsed >= 0 && elapsed < WEIGHT_CONFIRM_DELAY_MS) return;
+            }
+            this.voteUpOrDown(true);
         };
         this.shouldComponentUpdate = shouldComponentUpdate(this, 'Voting');
     }
@@ -586,6 +622,7 @@ class Voting extends React.Component {
                     show={showWeight && showWeightDir == 'up'}
                     onHide={() => this.setState({ showWeight: false })}
                     onShow={() => {
+                        this.weightShownAt = Date.now();
                         this.setState({
                             showWeight: true,
                             showWeightDir: 'up',
@@ -607,7 +644,7 @@ class Voting extends React.Component {
                         ) : (
                             <a
                                 href="#"
-                                onClick={this.voteUp}
+                                onClick={this.confirmWeightUp}
                                 className="confirm_weight"
                                 title={tt('g.upvote')}
                             >
@@ -667,6 +704,11 @@ export default connect(
             ownProps.sbd_print_rate
         );
         const enable_slider = net_vests > VOTE_WEIGHT_DROPDOWN_THRESHOLD;
+        const account_loading = Boolean(
+            state.user.get('maybeLoggedIn') &&
+                username &&
+                !Number.isFinite(net_vests)
+        );
 
         let myVote = ownProps.myVote || null; // ownProps: test only
         if (username && active_votes) {
@@ -684,6 +726,7 @@ export default connect(
             myVote,
             active_votes,
             enable_slider,
+            account_loading,
             is_comment,
             voting,
             price_per_steem,

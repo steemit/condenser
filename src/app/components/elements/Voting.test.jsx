@@ -279,11 +279,25 @@ describe('Voting', () => {
     });
 
     describe('weight slider', () => {
-        const renderSlider = () => {
+        let nowSpy;
+
+        afterEach(() => {
+            if (nowSpy) {
+                nowSpy.mockRestore();
+                nowSpy = null;
+            }
+        });
+
+        const mockNow = value => {
+            nowSpy = jest.spyOn(Date, 'now').mockReturnValue(value);
+            return nowSpy;
+        };
+
+        const renderVoting = user => {
             const mockStore = configureMockStore()({
                 global: mockGlobal,
                 offchain: {},
-                user: sliderUser,
+                user,
                 transaction: {},
                 discussion: {},
                 routing: {},
@@ -299,6 +313,11 @@ describe('Voting', () => {
                     store={mockStore}
                 />
             ).dive();
+            return { mockStore, wrapped };
+        };
+
+        const renderSlider = () => {
+            const { mockStore, wrapped } = renderVoting(sliderUser);
             // With enough vesting shares the chevron is a Dropdown entry, not
             // a direct vote link.
             expect(wrapped.find('#upvote_button').length).toEqual(0);
@@ -329,20 +348,59 @@ describe('Voting', () => {
             expect(broadcastWeights(mockStore)).toEqual([]);
         });
 
-        it('ignores a confirm click that lands right after opening (double click)', () => {
-            const now = jest.spyOn(Date, 'now').mockReturnValue(1700000000000);
-            const { mockStore, dropdown } = renderSlider();
+        it('ignores a confirm click that lands right after opening and keeps the popup open', () => {
+            const now = mockNow(1700000000000);
+            const { mockStore, wrapped, dropdown } = renderSlider();
             clickChevron(dropdown);
             // The popup's confirm button sits exactly on top of the chevron,
             // so the second click of a double click hits it while the popup
             // is still invisible.
             clickConfirm(dropdown);
             expect(broadcastWeights(mockStore)).toEqual([]);
-            now.mockRestore();
+            expect(wrapped.state('showWeight')).toBe(true);
+            now.mockReturnValue(1700000000500);
+            clickConfirm(dropdown);
+            expect(broadcastWeights(mockStore)).toEqual([10000]);
+        });
+
+        it('respects the 500ms confirm delay boundary', () => {
+            const now = mockNow(1700000000000);
+            const { mockStore, wrapped, dropdown } = renderSlider();
+            clickChevron(dropdown);
+            now.mockReturnValue(1700000000499);
+            clickConfirm(dropdown);
+            expect(broadcastWeights(mockStore)).toEqual([]);
+            expect(wrapped.state('showWeight')).toBe(true);
+            now.mockReturnValue(1700000000500);
+            clickConfirm(dropdown);
+            expect(broadcastWeights(mockStore)).toEqual([10000]);
+        });
+
+        it('allows confirm immediately after the user adjusts the slider', () => {
+            const now = mockNow(1700000000000);
+            const { mockStore, dropdown } = renderSlider();
+            clickChevron(dropdown);
+            now.mockReturnValue(1700000000200);
+            dropdown
+                .find(Slider)
+                .props()
+                .onChange(6000);
+            now.mockReturnValue(1700000000400);
+            clickConfirm(dropdown);
+            expect(broadcastWeights(mockStore)).toEqual([6000]);
+        });
+
+        it('does not get stuck if the system clock moves backwards', () => {
+            const now = mockNow(1700000001000);
+            const { mockStore, dropdown } = renderSlider();
+            clickChevron(dropdown);
+            now.mockReturnValue(1700000000500);
+            clickConfirm(dropdown);
+            expect(broadcastWeights(mockStore)).toEqual([10000]);
         });
 
         it('votes with the slider weight once the popup had time to show', () => {
-            const now = jest.spyOn(Date, 'now').mockReturnValue(1700000000000);
+            const now = mockNow(1700000000000);
             const { mockStore, dropdown } = renderSlider();
             clickChevron(dropdown);
             dropdown
@@ -352,11 +410,10 @@ describe('Voting', () => {
             now.mockReturnValue(1700000001000);
             clickConfirm(dropdown);
             expect(broadcastWeights(mockStore)).toEqual([6000]);
-            now.mockRestore();
         });
 
-        it('ignores confirm clicks after the popup was closed', () => {
-            const now = jest.spyOn(Date, 'now').mockReturnValue(1700000000000);
+        it('ignores confirm clicks after the popup was closed via CloseButton', () => {
+            const now = mockNow(1700000000000);
             const { mockStore, dropdown } = renderSlider();
             clickChevron(dropdown);
             now.mockReturnValue(1700000001000);
@@ -368,7 +425,38 @@ describe('Voting', () => {
             // is still under the cursor; a re-click must not vote.
             clickConfirm(dropdown);
             expect(broadcastWeights(mockStore)).toEqual([]);
-            now.mockRestore();
+        });
+
+        it('ignores confirm clicks after the popup was closed via Dropdown onHide', () => {
+            const now = mockNow(1700000000000);
+            const { mockStore, wrapped, dropdown } = renderSlider();
+            clickChevron(dropdown);
+            now.mockReturnValue(1700000001000);
+            wrapped
+                .find('.Voting__button-up')
+                .find(Dropdown)
+                .props()
+                .onHide();
+            clickConfirm(dropdown);
+            expect(broadcastWeights(mockStore)).toEqual([]);
+        });
+
+        it('does not broadcast direct 100% votes while auto-login is still loading effective_vests', () => {
+            const loadingUser = Map({
+                maybeLoggedIn: true,
+                current: Map({ username: 'Janice' }),
+            });
+            const { mockStore, wrapped } = renderVoting(loadingUser);
+            wrapped.find('#upvote_button').simulate('click', fakeEvent);
+            wrapped.find('#downvote_button').simulate('click', fakeEvent);
+            expect(broadcastWeights(mockStore)).toEqual([]);
+
+            // Once effective_vests arrives above the threshold, the slider is enabled.
+            const loaded = renderSlider();
+            expect(loaded.wrapped.find('#upvote_button').length).toEqual(0);
+            expect(
+                loaded.wrapped.find('.Voting__button-up').find(Dropdown).length
+            ).toEqual(1);
         });
     });
 });

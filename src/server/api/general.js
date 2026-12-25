@@ -350,7 +350,9 @@ export default function useGeneralApi(app) {
         try {
             const res = yield api.signedCallAsync(
                 'conveyor.get_tags_for_user',
-                [this.session.a],
+                {
+                    uid: this.session.a,
+                },
                 config.get('conveyor_username'),
                 config.get('conveyor_posting_wif')
             );

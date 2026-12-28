@@ -676,6 +676,7 @@ describe('lib/cache/rate-limit', () => {
       // Above the 800ms-debounce ceiling (75/min) with headroom for the
       // Settings page's manual saves sharing the same bucket.
       expect(RATE_LIMITS.authPreferences).toEqual({ key: 'auth:preferences', limit: 60, windowSeconds: 60 });
+      expect(RATE_LIMITS.tosStatus).toEqual({ key: 'tos:status', limit: 30, windowSeconds: 60 });
     });
   });
 });

@@ -150,6 +150,8 @@ export const RATE_LIMITS = {
   steemFollowing: { key: 'steem:following', limit: 60, windowSeconds: 60 },
   steemFollowers: { key: 'steem:followers', limit: 60, windowSeconds: 60 },
   steemPosts: { key: 'steem:posts', limit: 60, windowSeconds: 60 },
+  // Each request is signed and forwarded to conveyor; the route is not cached.
+  tosStatus: { key: 'tos:status', limit: 30, windowSeconds: 60 },
 } as const satisfies Record<string, RateLimitRule>;
 
 const UNKNOWN_IP = 'unknown';

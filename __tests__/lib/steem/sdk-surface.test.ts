@@ -25,4 +25,11 @@ describe('steem-js Api surface (lib/steem/client.ts view)', () => {
     expect(typeof steem.api.getAccountsAsync).toBe('function');
     expect(typeof steem.api.call).toBe('function');
   });
+
+  it('exposes signedCallAsync, which the view retypes for named parameters', () => {
+    expect(
+      typeof (steem.api as unknown as { signedCallAsync?: unknown })
+        .signedCallAsync
+    ).toBe('function');
+  });
 });

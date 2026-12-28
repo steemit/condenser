@@ -21,7 +21,7 @@ import {
  *
  * Members the Api class already declares — setOptions(ApiOptions) and
  * getAccountsAsync(Promise<ExtendedAccount[]>) — are borrowed verbatim from
- * the SDK type via Pick. The rest of the view covers the three real gaps in
+ * the SDK type via Pick. The rest of the view covers the four real gaps in
  * the steem-js 1.x d.ts:
  *
  * 1. call() declares `params: unknown[]`, but bridge/appbase methods take a
@@ -33,6 +33,8 @@ import {
  *    class re-exposes only the four getAccounts* members of
  *    ApiMethodSignatures, so it is also `unknown` through the index
  *    signature despite being declared in that interface.
+ * 4. signedCallAsync declares `params: unknown[]` as well, while the
+ *    conveyor methods take a named object.
  *
  * The widening assertion introduces no runtime indirection (same object
  * reference). Pinned by __tests__/lib/steem/sdk-surface.test.ts.
@@ -50,6 +52,12 @@ type ApiView = Pick<Api, 'setOptions' | 'getAccountsAsync'> & {
     type: string,
     limit: number
   ): Promise<unknown[]>;
+  signedCallAsync(
+    method: string,
+    params: unknown,
+    account: string,
+    key: string
+  ): Promise<unknown>;
 };
 
 const api = steem.api as unknown as ApiView;
@@ -286,6 +294,35 @@ export async function getAccount(username: string): Promise<unknown | null> {
 export async function getAccounts(usernames: string[]): Promise<unknown[]> {
   initializeSteemApi();
   return api.getAccountsAsync(usernames);
+}
+
+/**
+ * Get the tags assigned to an account by Conveyor
+ * (conveyor.get_tags_for_user), signed by the service account
+ * (CONVEYOR_USERNAME / CONVEYOR_POSTING_WIF).
+ *
+ * Conveyor decodes `params` into a struct, so the parameters have to be a
+ * named object. The legacy server sent a positional array, which the Go
+ * implementation answers with -32602 Invalid params.
+ */
+export async function getUserTags(account: string): Promise<string[]> {
+  const username = process.env.CONVEYOR_USERNAME;
+  const wif = process.env.CONVEYOR_POSTING_WIF;
+  if (!username || !wif) {
+    throw new Error('CONVEYOR_USERNAME / CONVEYOR_POSTING_WIF not configured');
+  }
+
+  initializeSteemApi();
+  const tags = await api.signedCallAsync(
+    'conveyor.get_tags_for_user',
+    { uid: account },
+    username,
+    wif
+  );
+  if (!Array.isArray(tags)) {
+    throw new Error('conveyor.get_tags_for_user returned an unexpected result');
+  }
+  return tags.filter((tag): tag is string => typeof tag === 'string');
 }
 
 /**
